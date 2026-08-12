@@ -1,0 +1,14 @@
+{
+  "name": "@dash-xd/bootstrap-github",
+  "version": "1.0.0",
+  "description": "Reusable GitHub Actions bootstrap utilities for secrets and variables",
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "./lib/index.js",
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "libsodium-wrappers": "^0.7.15"
+  }
+}

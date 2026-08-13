@@ -5,8 +5,10 @@ const { batchUpsertVariables } = require(
     path.join(__dirname, "..", "lib", "variables")
 );
 
-function parseVariables(raw) {
-    const trimmed = (raw || "").trim();
+const URL_PATTERN = /^https?:\/\//i;
+
+function parseDotenv(content) {
+    const trimmed = (content || "").trim();
 
     if (!trimmed) {
         return {};
@@ -18,28 +20,75 @@ function parseVariables(raw) {
 
     const variables = {};
 
-    for (const line of trimmed.split("\n")) {
-        const entry = line.trim();
+    for (const rawLine of content.split(/\r?\n/)) {
+        let line = rawLine.trim();
 
-        if (!entry || entry.startsWith("#")) {
+        if (!line || line.startsWith("#")) {
             continue;
         }
 
-        const separator = entry.indexOf("=");
+        if (line.startsWith("export ")) {
+            line = line.slice("export ".length).trim();
+        }
+
+        const separator = line.indexOf("=");
 
         if (separator === -1) {
             throw new Error(
-                `Invalid line in \`variables\` input (expected KEY=VALUE): ${entry}`
+                `Invalid line (expected KEY=VALUE): ${rawLine}`
             );
         }
 
-        const name = entry.slice(0, separator).trim();
-        const value = entry.slice(separator + 1);
+        const name = line.slice(0, separator).trim();
+        let value = line.slice(separator + 1).trim();
+
+        const quote = value[0];
+
+        if (
+            (quote === '"' || quote === "'") &&
+            value.length >= 2 &&
+            value.endsWith(quote)
+        ) {
+            value = value.slice(1, -1);
+
+            if (quote === '"') {
+                value = value
+                    .replace(/\\n/g, "\n")
+                    .replace(/\\r/g, "\r")
+                    .replace(/\\"/g, '"')
+                    .replace(/\\\\/g, "\\");
+            }
+        }
 
         variables[name] = value;
     }
 
     return variables;
+}
+
+async function readEnvFile(source) {
+    if (URL_PATTERN.test(source)) {
+        const response = await fetch(source);
+
+        if (!response.ok) {
+            throw new Error(
+                `Failed to download env file from ${source}: ` +
+                `${response.status} ${response.statusText}`
+            );
+        }
+
+        return response.text();
+    }
+
+    const resolved = path.isAbsolute(source)
+        ? source
+        : path.join(process.env.GITHUB_WORKSPACE || process.cwd(), source);
+
+    if (!fs.existsSync(resolved)) {
+        throw new Error(`env file not found: ${resolved}`);
+    }
+
+    return fs.readFileSync(resolved, "utf8");
 }
 
 function splitRepository(repository) {
@@ -74,6 +123,42 @@ function writeOutput(name, value) {
     );
 }
 
+async function resolveVariables() {
+    const variablesInput = process.env.INPUT_VARIABLES || "";
+    const envFileInput = (process.env.INPUT_ENV_FILE || "").trim();
+    const envFileCacheKey = (process.env.INPUT_ENV_FILE_CACHE_KEY || "").trim();
+
+    if (variablesInput.trim() && envFileInput) {
+        throw new Error(
+            "Provide either `variables` or `env-file`, not both."
+        );
+    }
+
+    if (envFileCacheKey && !envFileInput) {
+        throw new Error(
+            "`env-file` is required when `env-file-cache-key` is set " +
+            "(it's the local path the cache is restored into)."
+        );
+    }
+
+    if (envFileCacheKey && URL_PATTERN.test(envFileInput)) {
+        throw new Error(
+            "`env-file-cache-key` only applies to a local `env-file` path, " +
+            "not a remote URL."
+        );
+    }
+
+    if (!variablesInput.trim() && !envFileInput) {
+        throw new Error("One of `variables` or `env-file` is required.");
+    }
+
+    const content = envFileInput
+        ? await readEnvFile(envFileInput)
+        : variablesInput;
+
+    return parseDotenv(content);
+}
+
 async function main() {
     const defaults = splitRepository(process.env.GITHUB_REPOSITORY);
 
@@ -106,7 +191,7 @@ async function main() {
         );
     }
 
-    const variables = parseVariables(process.env.INPUT_VARIABLES);
+    const variables = await resolveVariables();
     const names = Object.keys(variables);
 
     if (names.length === 0) {

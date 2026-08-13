@@ -13,7 +13,22 @@ inputs:
     description: >
       Variables to set, as newline-separated KEY=VALUE pairs (# starts a
       comment line) or a single JSON object, e.g. '{"NAME":"value"}'.
-    required: true
+      Exactly one of `variables` or `env-file` is required.
+    required: false
+  env-file:
+    description: >
+      Path to a .env file to load variables from, as an alternative to
+      `variables`. Accepts a local path (relative to the workspace, or
+      absolute), or an http(s) URL to download it from. Combine with
+      `env-file-cache-key` to restore it from the GitHub Actions cache
+      into this path first. Exactly one of `variables` or `env-file` is
+      required.
+    required: false
+  env-file-cache-key:
+    description: >
+      Cache key to restore `env-file` from via actions/cache before
+      reading it. Only valid when `env-file` is a local path (not a URL).
+    required: false
   scope:
     description: '"repository" | "environment" | "organization"'
     required: false
@@ -57,12 +72,21 @@ outputs:
 runs:
   using: "composite"
   steps:
+    - name: Restore env file from cache
+      if: ${{ inputs.env-file-cache-key != '' }}
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.env-file }}
+        key: ${{ inputs.env-file-cache-key }}
+
     - name: Batch update variables
       id: batch-update-variables
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
         INPUT_VARIABLES: ${{ inputs.variables }}
+        INPUT_ENV_FILE: ${{ inputs.env-file }}
+        INPUT_ENV_FILE_CACHE_KEY: ${{ inputs.env-file-cache-key }}
         INPUT_SCOPE: ${{ inputs.scope }}
         INPUT_ENVIRONMENT: ${{ inputs.environment }}
         INPUT_OWNER: ${{ inputs.owner }}

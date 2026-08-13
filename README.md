@@ -199,11 +199,55 @@ Repository or organization scope work the same way:
     variables: '{"SHARED_VAR": "value"}'
 ```
 
+### Loading variables from a `.env` file
+
+Instead of `variables`, point `env-file` at a `.env` file — exactly one of
+the two inputs is required. Standard dotenv syntax is supported: blank
+lines, `#` comments, an optional `export ` prefix, and single/double-quoted
+values (double quotes unescape `\n`, `\r`, `\"`, `\\`). Multi-line values
+aren't supported — use the JSON object form of `variables` for those.
+
+`env-file` accepts three kinds of source:
+
+- **A local path** (relative to the workspace, or absolute) — e.g. a file
+  checked out via `actions/checkout` or produced by an earlier step.
+- **An `http(s)` URL** — downloaded directly.
+- **The GitHub Actions cache** — set `env-file-cache-key` and `env-file`
+  becomes the local path the cache is restored into via
+  [`actions/cache/restore`](https://github.com/actions/cache) before the
+  file is read.
+
+```yaml
+# Local file checked out in an earlier step
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}
+    environment: production
+    env-file: config/production.env
+
+# Remote URL
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}
+    environment: production
+    env-file: https://example.com/production.env
+
+# Restored from the Actions cache
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}
+    environment: production
+    env-file: .cache/production.env
+    env-file-cache-key: production-env-${{ github.sha }}
+```
+
 ### Inputs
 
 | Input                      | Required | Default                    | Notes |
 | --------------------------- | -------- | --------------------------- | ----- |
-| `variables`                 | yes      | —                            | Newline-separated `KEY=VALUE` pairs (`#` comments allowed) or a single JSON object |
+| `variables`                 | one of `variables`/`env-file` | —              | Newline-separated `KEY=VALUE` pairs (`#` comments allowed) or a single JSON object |
+| `env-file`                   | one of `variables`/`env-file` | —              | Local path, `http(s)` URL, or (with `env-file-cache-key`) the path an Actions cache entry is restored into |
+| `env-file-cache-key`         | no       | —                            | Restores `env-file` from the Actions cache before reading it; only valid when `env-file` is a local path |
 | `token`                     | yes      | —                            | Must have access to the target repository/organization |
 | `scope`                     | no       | `environment`                | `repository` \| `environment` \| `organization` |
 | `environment`                | required when `scope: environment` | — | |

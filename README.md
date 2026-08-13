@@ -91,6 +91,32 @@ await upsertVariable({
 });
 ```
 
+### Batch create/update
+
+`batchUpsertVariables` upserts many variables in one call — accepts either
+a `{ NAME: value }` map or an array of `{ name, value }` objects. Every
+entry is attempted (a failure on one does not stop the others); the
+returned array reports the outcome per variable.
+
+```js
+const { batchUpsertVariables } = require("@dash-xd/bootstrap-github");
+
+const results = await batchUpsertVariables({
+    scope: "environment",
+    owner: "my-org",
+    repo: "my-repo",
+    environment: "production",
+    variables: {
+        API_URL: "https://api.example.com",
+        FEATURE_FLAG: "true"
+    }
+});
+
+// [{ name: "API_URL", status: "ok" },
+//  { name: "FEATURE_FLAG", status: "ok" }]
+// A failed entry looks like { name, status: "error", error: "<message>" }
+```
+
 ### Scopes
 
 - `repository` — requires `owner`, `repo`
@@ -128,3 +154,67 @@ transient ones: `InvalidRefreshTokenError` (the refresh token is invalid or
 expired — a new one must be issued out of band) and
 `IncorrectClientCredentialsError` (the `clientId`/`clientSecret` pair GitHub
 was given doesn't match what it expects for this token).
+
+## GitHub Action: batch update variables
+
+This repo is also a composite GitHub Action, so another workflow can call
+it directly to bulk create/update Actions variables — by default for an
+environment on the *calling* repository, or for any repository/organization
+the supplied `token` has access to.
+
+```yaml
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}       # needs access to the target repo/org
+    environment: production               # scope defaults to "environment"
+    variables: |
+      API_URL=https://api.example.com
+      FEATURE_FLAG=true
+```
+
+Target a different repository (as long as the token has access to it) by
+setting `owner`/`repo`; omit them to default to the calling repository
+(derived from `GITHUB_REPOSITORY`):
+
+```yaml
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.CROSS_REPO_TOKEN }}
+    owner: my-org
+    repo: some-other-repo
+    environment: production
+    variables: |
+      API_URL=https://api.example.com
+```
+
+Repository or organization scope work the same way:
+
+```yaml
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}
+    scope: organization
+    org: my-org
+    visibility: all
+    variables: '{"SHARED_VAR": "value"}'
+```
+
+### Inputs
+
+| Input                      | Required | Default                    | Notes |
+| --------------------------- | -------- | --------------------------- | ----- |
+| `variables`                 | yes      | —                            | Newline-separated `KEY=VALUE` pairs (`#` comments allowed) or a single JSON object |
+| `token`                     | yes      | —                            | Must have access to the target repository/organization |
+| `scope`                     | no       | `environment`                | `repository` \| `environment` \| `organization` |
+| `environment`                | required when `scope: environment` | — | |
+| `owner`                     | no       | calling repository's owner  | |
+| `repo`                      | no       | calling repository          | |
+| `org`                       | required when `scope: organization` | `owner` | |
+| `visibility`                 | no       | `all`                        | `all` \| `private` \| `selected` (organization scope only) |
+| `selected-repository-ids`   | no       | —                            | Comma-separated repo IDs, used with `visibility: selected` |
+
+### Outputs
+
+| Output   | Description |
+| -------- | ------------ |
+| `result` | JSON array of `{ name, status, error? }` per variable |

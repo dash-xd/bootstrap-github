@@ -1,0 +1,45 @@
+name: "Ensure GitHub Environment"
+description: >
+  Create a GitHub environment if it doesn't already exist. Idempotent -
+  safe to call even when the environment is already there (GitHub's
+  create-environment endpoint updates in place rather than erroring).
+  Defaults to the calling repository.
+branding:
+  icon: "upload-cloud"
+  color: "blue"
+
+inputs:
+  environment:
+    description: "Environment name to create or confirm exists."
+    required: true
+  owner:
+    description: >
+      Owner of the target repository. Defaults to the calling repository's
+      owner.
+    required: false
+  repo:
+    description: "Target repository name. Defaults to the calling repository."
+    required: false
+  token:
+    description: >
+      GitHub token used to authenticate. Must have "Environments" write
+      access to the target repository.
+    required: true
+
+outputs:
+  result:
+    description: JSON object describing the created/existing environment.
+    value: ${{ steps.ensure-environment.outputs.result }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Ensure environment
+      id: ensure-environment
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_OWNER: ${{ inputs.owner }}
+        INPUT_REPO: ${{ inputs.repo }}
+      run: node "${{ github.action_path }}/../scripts/ensure-environment.js"

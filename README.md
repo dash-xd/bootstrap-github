@@ -125,6 +125,23 @@ const results = await batchUpsertVariables({
   (`"all"` | `"private"` | `"selected"`) and `selectedRepositoryIds`
   when `visibility` is `"selected"`
 
+## Environments
+
+`upsertEnvironment` creates a repository environment if it doesn't already
+exist. Idempotent — GitHub's create-environment endpoint updates in place
+rather than erroring when the environment is already there, so it's safe
+to call on every run.
+
+```js
+const { upsertEnvironment } = require("@dash-xd/bootstrap-github");
+
+await upsertEnvironment({
+    owner: "my-org",
+    repo: "my-repo",
+    environmentName: "production"
+});
+```
+
 ## Refreshing a GitHub access token
 
 Exchanges a GitHub OAuth/App refresh token for a new access token, via
@@ -154,6 +171,38 @@ transient ones: `InvalidRefreshTokenError` (the refresh token is invalid or
 expired — a new one must be issued out of band) and
 `IncorrectClientCredentialsError` (the `clientId`/`clientSecret` pair GitHub
 was given doesn't match what it expects for this token).
+
+## GitHub Action: ensure environment exists
+
+A separate composite Action (in the `ensure-environment` subdirectory)
+creates a GitHub environment if it doesn't already exist, for use before
+`batch update variables` below when the target environment might not be
+there yet.
+
+```yaml
+- uses: dash-xd/bootstrap-github/ensure-environment@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}       # needs "Environments" write access
+    environment: production
+```
+
+Target a different repository the same way as the batch-update action, by
+setting `owner`/`repo` (both default to the calling repository).
+
+### Inputs
+
+| Input         | Required | Default                    | Notes |
+| ------------- | -------- | --------------------------- | ----- |
+| `environment` | yes      | —                            | Environment name to create or confirm exists |
+| `token`       | yes      | —                            | Must have "Environments" write access to the target repository |
+| `owner`       | no       | calling repository's owner  | |
+| `repo`        | no       | calling repository          | |
+
+### Outputs
+
+| Output   | Description |
+| -------- | ------------ |
+| `result` | JSON object describing the created/existing environment |
 
 ## GitHub Action: batch update variables
 

@@ -91,6 +91,32 @@ await upsertVariable({
 });
 ```
 
+### Batch create/update
+
+`batchUpsertVariables` upserts many variables in one call — accepts either
+a `{ NAME: value }` map or an array of `{ name, value }` objects. Every
+entry is attempted (a failure on one does not stop the others); the
+returned array reports the outcome per variable.
+
+```js
+const { batchUpsertVariables } = require("@dash-xd/bootstrap-github");
+
+const results = await batchUpsertVariables({
+    scope: "environment",
+    owner: "my-org",
+    repo: "my-repo",
+    environment: "production",
+    variables: {
+        API_URL: "https://api.example.com",
+        FEATURE_FLAG: "true"
+    }
+});
+
+// [{ name: "API_URL", status: "ok" },
+//  { name: "FEATURE_FLAG", status: "ok" }]
+// A failed entry looks like { name, status: "error", error: "<message>" }
+```
+
 ### Scopes
 
 - `repository` — requires `owner`, `repo`
@@ -128,3 +154,111 @@ transient ones: `InvalidRefreshTokenError` (the refresh token is invalid or
 expired — a new one must be issued out of band) and
 `IncorrectClientCredentialsError` (the `clientId`/`clientSecret` pair GitHub
 was given doesn't match what it expects for this token).
+
+## GitHub Action: batch update variables
+
+This repo is also a composite GitHub Action, so another workflow can call
+it directly to bulk create/update Actions variables — by default for an
+environment on the *calling* repository, or for any repository/organization
+the supplied `token` has access to.
+
+```yaml
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}       # needs access to the target repo/org
+    environment: production               # scope defaults to "environment"
+    variables: |
+      API_URL=https://api.example.com
+      FEATURE_FLAG=true
+```
+
+Target a different repository (as long as the token has access to it) by
+setting `owner`/`repo`; omit them to default to the calling repository
+(derived from `GITHUB_REPOSITORY`):
+
+```yaml
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.CROSS_REPO_TOKEN }}
+    owner: my-org
+    repo: some-other-repo
+    environment: production
+    variables: |
+      API_URL=https://api.example.com
+```
+
+Repository or organization scope work the same way:
+
+```yaml
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}
+    scope: organization
+    org: my-org
+    visibility: all
+    variables: '{"SHARED_VAR": "value"}'
+```
+
+### Loading variables from a `.env` file
+
+Instead of `variables`, point `env-file` at a `.env` file — exactly one of
+the two inputs is required. Standard dotenv syntax is supported: blank
+lines, `#` comments, an optional `export ` prefix, and single/double-quoted
+values (double quotes unescape `\n`, `\r`, `\"`, `\\`). Multi-line values
+aren't supported — use the JSON object form of `variables` for those.
+
+`env-file` accepts three kinds of source:
+
+- **A local path** (relative to the workspace, or absolute) — e.g. a file
+  checked out via `actions/checkout` or produced by an earlier step.
+- **An `http(s)` URL** — downloaded directly.
+- **The GitHub Actions cache** — set `env-file-cache-key` and `env-file`
+  becomes the local path the cache is restored into via
+  [`actions/cache/restore`](https://github.com/actions/cache) before the
+  file is read.
+
+```yaml
+# Local file checked out in an earlier step
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}
+    environment: production
+    env-file: config/production.env
+
+# Remote URL
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}
+    environment: production
+    env-file: https://example.com/production.env
+
+# Restored from the Actions cache
+- uses: dash-xd/bootstrap-github@main
+  with:
+    token: ${{ secrets.GH_TOKEN }}
+    environment: production
+    env-file: .cache/production.env
+    env-file-cache-key: production-env-${{ github.sha }}
+```
+
+### Inputs
+
+| Input                      | Required | Default                    | Notes |
+| --------------------------- | -------- | --------------------------- | ----- |
+| `variables`                 | one of `variables`/`env-file` | —              | Newline-separated `KEY=VALUE` pairs (`#` comments allowed) or a single JSON object |
+| `env-file`                   | one of `variables`/`env-file` | —              | Local path, `http(s)` URL, or (with `env-file-cache-key`) the path an Actions cache entry is restored into |
+| `env-file-cache-key`         | no       | —                            | Restores `env-file` from the Actions cache before reading it; only valid when `env-file` is a local path |
+| `token`                     | yes      | —                            | Must have access to the target repository/organization |
+| `scope`                     | no       | `environment`                | `repository` \| `environment` \| `organization` |
+| `environment`                | required when `scope: environment` | — | |
+| `owner`                     | no       | calling repository's owner  | |
+| `repo`                      | no       | calling repository          | |
+| `org`                       | required when `scope: organization` | `owner` | |
+| `visibility`                 | no       | `all`                        | `all` \| `private` \| `selected` (organization scope only) |
+| `selected-repository-ids`   | no       | —                            | Comma-separated repo IDs, used with `visibility: selected` |
+
+### Outputs
+
+| Output   | Description |
+| -------- | ------------ |
+| `result` | JSON array of `{ name, status, error? }` per variable |
